@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Futures Board</title>
+<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
+<style>
+  :root{
+    --bg:#0a0d12; --panel:#11161d; --panel2:#161c25; --line:#222a35; --text:#e6ebf2;
+    --muted:#7d8896; --dim:#4f5966; --up:#26c281; --down:#f0565b; --accent:#5b9cff;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 -apple-system,BlinkMacSystemFont,"Inter","Segoe UI",sans-serif}
+  header{position:sticky;top:0;z-index:20;background:rgba(10,13,18,.88);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+  .bar{max-width:1800px;margin:0 auto;padding:14px 24px;display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+  h1{font-size:18px;margin:0;font-weight:650;letter-spacing:-.01em}
+  .stamp{color:var(--muted);font-size:12px}
+  .spacer{flex:1}
+  .seg{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:3px}
+  .seg button{background:none;border:0;color:var(--muted);font:inherit;font-size:12.5px;padding:5px 11px;border-radius:6px;cursor:pointer}
+  .seg button:hover{color:var(--text)}
+  .seg button.on{background:var(--panel2);color:var(--text);box-shadow:inset 0 0 0 1px var(--line)}
+  main{max-width:1800px;margin:0 auto;padding:20px 24px 60px}
+
+  /* heatmap */
+  .heat{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-bottom:28px}
+  .hgroup{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px}
+  .hgroup h3{margin:0 0 8px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:600}
+  .tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+  .tile{min-width:0;border-radius:6px;padding:6px 8px;cursor:pointer;transition:transform .1s}
+  .tile:hover{transform:translateY(-1px)}
+  .tile .n{font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.92}
+  .tile .p{font:600 13px var(--mono)}
+
+  /* sections + cards */
+  section{margin-bottom:34px}
+  section > h2{font-size:13px;text-transform:uppercase;letter-spacing:.09em;color:var(--muted);font-weight:600;margin:0 0 12px;display:flex;align-items:center;gap:10px}
+  section > h2::after{content:"";flex:1;height:1px;background:var(--line)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 14px 8px;scroll-margin-top:90px;transition:border-color .15s}
+  .card:hover{border-color:#2f3a48}
+  .card.flash{border-color:var(--accent)}
+  .top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+  .name{font-weight:600;font-size:15px}
+  .sym{color:var(--dim);font:11px var(--mono);margin-top:2px}
+  .px{text-align:right}
+  .last{font:600 19px var(--mono);letter-spacing:-.02em}
+  .chg{font:12.5px var(--mono)}
+  .up{color:var(--up)} .down{color:var(--down)} .flat{color:var(--muted)}
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:10px 0 6px}
+  .stat{background:var(--panel2);border-radius:7px;padding:5px 8px}
+  .stat .k{font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+  .stat .v{font:600 12.5px var(--mono)}
+  .range{margin:8px 0 4px}
+  .range .lbl{display:flex;justify-content:space-between;font:10.5px var(--mono);color:var(--dim)}
+  .range .track{position:relative;height:4px;border-radius:2px;background:linear-gradient(90deg,var(--down),#3a4350 50%,var(--up));opacity:.55;margin:3px 0}
+  .range .dot{position:absolute;top:50%;width:10px;height:10px;border-radius:50%;background:var(--text);transform:translate(-50%,-50%);box-shadow:0 0 0 2px var(--panel)}
+  .chart{height:190px;margin-top:6px}
+  .empty{height:190px;display:grid;place-items:center;color:var(--dim);font-size:12px}
+  .err{max-width:640px;margin:80px auto;color:var(--muted);text-align:center}
+
+  /* market read */
+  .read{display:grid;grid-template-columns:300px 1fr 1fr;gap:12px;margin-bottom:14px}
+  @media (max-width:1100px){.read{grid-template-columns:1fr}}
+  .rbox{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .rbox h3{margin:0 0 10px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:600}
+  .verdict{font-size:26px;font-weight:700;letter-spacing:-.02em;margin:2px 0 4px}
+  .vsub{color:var(--muted);font-size:12.5px}
+  .gauge{position:relative;height:8px;border-radius:4px;margin:14px 0 6px;background:linear-gradient(90deg,var(--down),#3a4350 50%,var(--up))}
+  .gauge .dot{position:absolute;top:50%;width:14px;height:14px;border-radius:50%;background:var(--text);transform:translate(-50%,-50%);box-shadow:0 0 0 3px var(--panel)}
+  .glbl{display:flex;justify-content:space-between;font-size:10.5px;color:var(--dim)}
+  .drivers{list-style:none;margin:0;padding:0;display:grid;gap:7px}
+  .drivers li{display:grid;grid-template-columns:16px 1fr;gap:8px;font-size:13px;line-height:1.35}
+  .drivers .ic{font-weight:700;text-align:center}
+  .drivers b{font-weight:600}
+  .tag{display:inline-block;font-size:10.5px;font-weight:600;padding:2px 7px;border-radius:999px;letter-spacing:.02em;white-space:nowrap}
+  .tag.good{background:rgba(38,194,129,.14);color:var(--up)}
+  .tag.bad{background:rgba(240,86,91,.14);color:var(--down)}
+  .tag.neu{background:#1d242e;color:var(--muted)}
+  .tags{display:flex;gap:5px;flex-wrap:wrap;margin-top:8px}
+  .note{color:var(--dim);font-size:11.5px;margin:4px 0 26px}
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <h1>Futures Board</h1>
+    <a href="./" style="color:var(--muted);font-size:12.5px;text-decoration:none">← Calendar</a>
+    <span class="stamp" id="stamp">Loading…</span>
+    <span class="spacer"></span>
+    <div class="seg" id="groupSeg"></div>
+    <div class="seg" id="rangeSeg"></div>
+  </div>
+</header>
+<main id="main"></main>
+
+<script>
+const RANGES = { "1M": 22, "3M": 66, "6M": 130, "1Y": 260 };
+const state = { range: "3M", group: "All", data: null, charts: [] };
+let storage = null; try { storage = window.localStorage; storage.getItem("x"); } catch (e) { storage = null; }
+try { if (storage) { state.range = storage.getItem("fb.range") || state.range; state.group = storage.getItem("fb.group") || state.group; } } catch (e) {}
+const save = (k, v) => { try { storage && storage.setItem(k, v); } catch (e) {} };
+
+const pct = (a, b) => (b ? (a / b - 1) * 100 : null);
+const cls = v => v == null ? "flat" : v > 0.0001 ? "up" : v < -0.0001 ? "down" : "flat";
+const fmtPct = v => v == null ? "—" : (v > 0 ? "+" : "") + v.toFixed(2) + "%";
+function decimals(x) { const a = Math.abs(x); return a >= 1000 ? 2 : a >= 10 ? 2 : a >= 1 ? 4 : 5; }
+const fmt = (x, d) => x == null ? "—" : x.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+
+function metrics(bars) {
+  const n = bars.length, c = i => bars[i][4];
+  const last = c(n - 1), prev = n > 1 ? c(n - 2) : null;
+  const back = k => n > k ? c(n - 1 - k) : null;
+  const yr = bars[n - 1][0].slice(0, 4);
+  const ytdBase = (() => { for (let i = n - 1; i >= 0; i--) if (bars[i][0].slice(0, 4) < yr) return c(i); return bars[0][1]; })();
+  const lo = Math.min(...bars.map(b => b[3])), hi = Math.max(...bars.map(b => b[2]));
+  return { last, chg: prev == null ? null : last - prev, d: pct(last, prev), w: pct(last, back(5)), m: pct(last, back(21)), ytd: pct(last, ytdBase), lo, hi };
+}
+
+// heat colour: clamp at ±3% (VIX and nat gas would otherwise drown everything)
+function heat(v) {
+  if (v == null) return "background:#1a2029;color:var(--muted)";
+  const t = Math.min(Math.abs(v) / 3, 1);
+  const [r, g, b] = v >= 0 ? [38, 194, 129] : [240, 86, 91];
+  return `background:rgba(${r},${g},${b},${0.12 + t * 0.6});color:${t > 0.55 ? "#fff" : "var(--text)"}`;
+}
+
+// ---------- "good or bad" layer ----------
+// +1: rising is good for stocks / risk appetite. -1: rising is bad. 0: no clear read for stocks.
+const REL = {
+  "ES=F":1,"NQ=F":1,"YM=F":1,"RTY=F":1,"NKD=F":1,"^STOXX50E":1,"^GDAXI":1,"^VIX":-1,
+  "ZQ=F":1,"ZT=F":1,"ZF=F":1,"ZN=F":1,"TN=F":1,"ZB=F":1,"UB=F":1,"^TNX":-1,
+  "CL=F":-1,"BZ=F":-1,"RB=F":-1,"NG=F":0,"HO=F":0,
+  "GC=F":0,"SI=F":0,"HG=F":1,"PL=F":0,"PA=F":0,
+  "DX-Y.NYB":-1,"6E=F":1,"6B=F":1,"6A=F":1,"6C=F":1,"6S=F":0,"6J=F":-1,"BTC=F":1,
+};
+const WHY = {
+  "^VIX":"Rising VIX means traders are paying up for protection.",
+  "^TNX":"Higher yields tighten financial conditions and hurt valuations.",
+  "ZQ=F":"Higher price means the market expects lower Fed rates.",
+  "CL=F":"Higher oil feeds inflation and squeezes consumers.", "BZ=F":"Higher oil feeds inflation and squeezes consumers.",
+  "RB=F":"Higher gasoline hits consumer spending and inflation.",
+  "HG=F":"Copper tends to rise when global growth is improving.",
+  "DX-Y.NYB":"A stronger dollar tightens global liquidity and hurts multinationals' earnings.",
+  "6J=F":"A sharp yen rally often means carry trades are being unwound, which is risk-off.",
+  "GC=F":"Gold rises on fear and also on a weaker dollar, so it isn't a clean signal.",
+  "BTC=F":"Bitcoin tends to track speculative risk appetite.",
+};
+const BOND = new Set(["ZT=F","ZF=F","ZN=F","TN=F","ZB=F","UB=F"]);
+
+function emaArr(c, n) { const k = 2 / (n + 1); let e = c[0]; return c.map(v => (e = v * k + e * (1 - k))); }
+function analyze(it) {
+  const b = it.bars; if (b.length < 30) return null;
+  const c = b.map(x => x[4]), n = c.length, last = c[n - 1];
+  const e20 = emaArr(c, 20), e50 = emaArr(c, 50);
+  // trend score -3..+3
+  let t = 0;
+  t += last > e20[n - 1] ? 1 : -1;
+  t += e20[n - 1] > e50[n - 1] ? 1 : -1;
+  t += last > c[n - 21] ? 1 : -1;
+  const trend = t >= 3 ? "Strong uptrend" : t >= 1 ? "Uptrend" : t <= -3 ? "Strong downtrend" : "Downtrend";
+  // RSI 14 (Wilder)
+  let g = 0, l = 0;
+  for (let i = 1; i <= 14; i++) { const d = c[i] - c[i - 1]; d > 0 ? g += d : l -= d; }
+  g /= 14; l /= 14;
+  for (let i = 15; i < n; i++) { const d = c[i] - c[i - 1]; g = (g * 13 + Math.max(d, 0)) / 14; l = (l * 13 + Math.max(-d, 0)) / 14; }
+  const rsi = l === 0 ? 100 : 100 - 100 / (1 + g / l);
+  // how unusual was today's move vs the last 60 days
+  const rets = []; for (let i = Math.max(1, n - 61); i < n - 1; i++) rets.push(c[i] / c[i - 1] - 1);
+  const avg = rets.reduce((s, r) => s + Math.abs(r), 0) / (rets.length || 1);
+  const today = c[n - 1] / c[n - 2] - 1, z = avg ? Math.abs(today) / avg : 0;
+  const lo = Math.min(...b.slice(-252).map(x => x[3])), hi = Math.max(...b.slice(-252).map(x => x[2]));
+  const pos = hi > lo ? (last - lo) / (hi - lo) : .5;
+  const rel = REL[it.sym] ?? 0, dir = Math.sign(t);
+  const impact = rel === 0 ? 0 : rel * dir; // +1 tailwind, -1 headwind for stocks
+  const flags = [];
+  if (rsi >= 70) flags.push(["Overbought", "neu"]);
+  if (rsi <= 30) flags.push(["Oversold", "neu"]);
+  if (pos >= .95) flags.push(["Near 52W high", "neu"]);
+  if (pos <= .05) flags.push(["Near 52W low", "neu"]);
+  if (z >= 2.2) flags.push([`Big move (${z.toFixed(1)}× normal)`, "neu"]);
+  return { t, trend, rsi, z, today, pos, rel, impact, flags };
+}
+
+function cardTags(a, sym) {
+  if (!a) return "";
+  const tcls = a.t > 0 ? "good" : "bad";
+  let html = `<span class="tag ${tcls}">${a.trend}</span>`;
+  if (a.rel !== 0) html += a.impact > 0 ? `<span class="tag good">Tailwind for stocks</span>` : `<span class="tag bad">Headwind for stocks</span>`;
+  a.flags.forEach(([f]) => html += `<span class="tag neu">${f}</span>`);
+  const why = WHY[sym] || (BOND.has(sym) ? "Bond prices rise when yields fall, which is easier money for stocks." : "");
+  return `<div class="tags" title="${why}">${html}</div>`;
+}
+
+function marketRead(groups) {
+  const all = {}; groups.forEach(g => g.items.forEach(it => all[it.sym] = it));
+  const A = s => all[s] && all[s].bars.length ? analyze(all[s]) : null;
+  const M = s => all[s] && all[s].bars.length ? metrics(all[s].bars) : null;
+  // weighted drivers of the risk read
+  const W = { "ES=F":3,"NQ=F":2,"RTY=F":1,"^VIX":2,"^TNX":2,"DX-Y.NYB":1.5,"CL=F":1,"HG=F":1,"6J=F":.5,"BTC=F":.5,"ZN=F":0 };
+  let s = 0, wsum = 0;
+  for (const [sym, w] of Object.entries(W)) { const a = A(sym); if (!a || !w) continue; s += w * a.rel * (a.t / 3); wsum += w; }
+  const score = wsum ? s / wsum : 0; // -1..+1
+  const verdict = score > .35 ? ["Risk-on", "up"] : score < -.35 ? ["Risk-off", "down"] : ["Mixed", "flat"];
+
+  const line = (ok, txt) => `<li><span class="ic ${ok > 0 ? "up" : ok < 0 ? "down" : "flat"}">${ok > 0 ? "✓" : ok < 0 ? "✕" : "•"}</span><span>${txt}</span></li>`;
+  const pctTxt = m => m ? `${fmtPct(m.d)} today, ${fmtPct(m.m)} over 1M` : "";
+  const items = [];
+  const es = A("ES=F"), vix = A("^VIX"), tnx = A("^TNX"), dx = A("DX-Y.NYB"), cl = A("CL=F"), hg = A("HG=F"), gc = A("GC=F"), rty = A("RTY=F");
+  if (es) items.push(line(es.t > 0 ? 1 : -1, `<b>S&P futures: ${es.trend.toLowerCase()}</b> (${pctTxt(M("ES=F"))}). ${es.t > 0 ? "The main trend is up." : "The main trend is down, so be careful buying dips."}`));
+  if (rty && es) items.push(line(rty.t > 0 ? 1 : rty.t < 0 && es.t > 0 ? -1 : 0, `<b>Small caps ${rty.t > 0 ? "are participating" : "are lagging"}</b>. ${rty.t > 0 ? "A broad rally is healthier." : "A narrow rally is more fragile."}`));
+  if (vix) { const m = M("^VIX"); items.push(line(vix.t > 0 ? -1 : 1, `<b>VIX ${m ? m.last.toFixed(1) : ""}: ${vix.t > 0 ? "rising, so fear is building" : "falling, so fear is fading"}</b>${m && m.last > 25 ? ". Above 25 is a stressed market." : m && m.last < 15 ? ". Below 15 is a complacent market." : "."}`)); }
+  if (tnx) { const m = M("^TNX"); items.push(line(tnx.t > 0 ? -1 : 1, `<b>10Y yield ${tnx.t > 0 ? "rising" : "falling"}</b> (${m ? m.last.toFixed(2) + "%" : ""}). ${tnx.t > 0 ? "That's a headwind, especially for tech and growth." : "That supports stocks, especially growth."}`)); }
+  if (dx) items.push(line(dx.t > 0 ? -1 : 1, `<b>Dollar ${dx.t > 0 ? "strengthening" : "weakening"}</b>. ${dx.t > 0 ? "Liquidity is tightening, which hurts commodities and multinationals." : "Liquidity is easing, which helps commodities and global stocks."}`));
+  if (cl) items.push(line(cl.t > 0 ? -1 : 1, `<b>Crude ${cl.t > 0 ? "rising" : "falling"}</b>. ${cl.t > 0 ? "Watch for inflation pressure. Good for energy stocks, bad for airlines and consumer names." : "Inflation pressure is easing and consumers get relief."}`));
+  if (hg) items.push(line(hg.t > 0 ? 1 : -1, `<b>Copper ${hg.t > 0 ? "rising" : "falling"}</b>. ${hg.t > 0 ? "That points to improving growth expectations." : "That points to softer growth expectations."}`));
+  if (gc) items.push(line(0, `<b>Gold: ${gc.trend.toLowerCase()}</b>. ${gc.t > 0 && es && es.t < 0 ? "Money is moving to safety." : "Not a strong signal on its own."}`));
+
+  // biggest unusual moves today + extremes
+  const ranked = [];
+  groups.forEach(g => g.items.forEach(it => { const a = it.bars.length ? analyze(it) : null; if (a) ranked.push({ it, a }); }));
+  const unusual = ranked.filter(r => r.a.z >= 1.8).sort((x, y) => y.a.z - x.a.z).slice(0, 6);
+  const ext = ranked.filter(r => r.a.pos >= .95 || r.a.pos <= .05 || r.a.rsi >= 75 || r.a.rsi <= 25).slice(0, 6);
+  const mv = r => `<li><span class="ic ${cls(r.a.today)}">${r.a.today > 0 ? "▲" : "▼"}</span><span><b>${r.it.name}</b> ${fmtPct(r.a.today * 100)}, ${r.a.z.toFixed(1)}× its normal daily move${r.a.rel ? ` · <span class="${r.a.rel * Math.sign(r.a.today) > 0 ? "up" : "down"}">${r.a.rel * Math.sign(r.a.today) > 0 ? "good" : "bad"} for stocks</span>` : ""}</span></li>`;
+  const ex = r => `<li><span class="ic flat">•</span><span><b>${r.it.name}</b>: ${r.a.pos >= .95 ? "near its 52-week high" : r.a.pos <= .05 ? "near its 52-week low" : ""}${(r.a.pos >= .95 || r.a.pos <= .05) && (r.a.rsi >= 75 || r.a.rsi <= 25) ? ", " : ""}${r.a.rsi >= 75 ? "very overbought (RSI " + r.a.rsi.toFixed(0) + ")" : r.a.rsi <= 25 ? "very oversold (RSI " + r.a.rsi.toFixed(0) + ")" : ""}</span></li>`;
+
+  return `<div class="read">
+    <div class="rbox"><h3>Overall read</h3>
+      <div class="verdict ${verdict[1]}">${verdict[0]}</div>
+      <div class="vsub">${verdict[0] === "Risk-on" ? "Trends broadly favor stocks." : verdict[0] === "Risk-off" ? "Trends broadly work against stocks, so caution is warranted." : "The signals disagree, so this is a stock-picker's or range-trading market."}</div>
+      <div class="gauge"><div class="dot" style="left:${((score + 1) / 2 * 100).toFixed(0)}%"></div></div>
+      <div class="glbl"><span>Risk-off</span><span>Risk-on</span></div>
+    </div>
+    <div class="rbox"><h3>What's driving it</h3><ul class="drivers">${items.join("")}</ul></div>
+    <div class="rbox"><h3>Worth a look today</h3><ul class="drivers">${unusual.map(mv).join("") || '<li><span class="ic flat">•</span><span>No unusually large moves today.</span></li>'}${ext.map(ex).join("")}</ul></div>
+  </div>
+  <div class="note">“Good” and “bad” here mean good or bad for US stocks and risk appetite. The read is mechanical: trend = price vs 20/50-day EMA plus the 1-month change. It describes conditions and doesn't predict anything. Hover a card's tags for the reasoning.</div>`;
+}
+
+function buildControls() {
+  const groups = ["All", ...state.data.groups.map(g => g.name)];
+  if (!groups.includes(state.group)) state.group = "All";
+  const gs = document.getElementById("groupSeg");
+  gs.innerHTML = groups.map(g => `<button data-g="${g}" class="${g === state.group ? "on" : ""}">${g}</button>`).join("");
+  gs.onclick = e => { const g = e.target.dataset.g; if (!g) return; state.group = g; save("fb.group", g); buildControls(); render(); };
+  const rs = document.getElementById("rangeSeg");
+  rs.innerHTML = Object.keys(RANGES).map(r => `<button data-r="${r}" class="${r === state.range ? "on" : ""}">${r}</button>`).join("");
+  rs.onclick = e => { const r = e.target.dataset.r; if (!r) return; state.range = r; save("fb.range", r); buildControls(); render(); };
+}
+
+function render() {
+  state.charts.forEach(c => c.remove()); state.charts = [];
+  const main = document.getElementById("main");
+  const groups = state.data.groups.filter(g => state.group === "All" || g.name === state.group);
+
+  let html = marketRead(state.data.groups) + `<div class="heat">` + groups.map(g => `
+    <div class="hgroup"><h3>${g.name}</h3><div class="tiles">${g.items.map(it => {
+      const m = it.bars.length ? metrics(it.bars) : null;
+      return `<div class="tile" style="${heat(m && m.d)}" data-jump="${it.sym}" title="${it.name}"><div class="n">${it.name}</div><div class="p">${fmtPct(m && m.d)}</div></div>`;
+    }).join("")}</div></div>`).join("") + `</div>`;
+
+  html += groups.map(g => `<section><h2>${g.name}</h2><div class="grid">${g.items.map(it => {
+    if (!it.bars.length) return `<div class="card" id="c-${CSS.escape(it.sym)}"><div class="top"><div><div class="name">${it.name}</div><div class="sym">${it.sym}</div></div></div><div class="empty">No data</div></div>`;
+    const m = metrics(it.bars), d = decimals(m.last);
+    const pos = m.hi > m.lo ? ((m.last - m.lo) / (m.hi - m.lo)) * 100 : 50;
+    return `<div class="card" id="c-${CSS.escape(it.sym)}">
+      <div class="top">
+        <div><div class="name">${it.name}</div><div class="sym">${it.sym} · ${it.bars[it.bars.length - 1][0]}</div></div>
+        <div class="px"><div class="last">${fmt(m.last, d)}</div>
+          <div class="chg ${cls(m.d)}">${m.chg == null ? "" : (m.chg > 0 ? "+" : "") + fmt(m.chg, d)} (${fmtPct(m.d)})</div></div>
+      </div>
+      <div class="stats">
+        <div class="stat"><div class="k">1W</div><div class="v ${cls(m.w)}">${fmtPct(m.w)}</div></div>
+        <div class="stat"><div class="k">1M</div><div class="v ${cls(m.m)}">${fmtPct(m.m)}</div></div>
+        <div class="stat"><div class="k">YTD</div><div class="v ${cls(m.ytd)}">${fmtPct(m.ytd)}</div></div>
+      </div>
+      <div class="range"><div class="lbl"><span>52W L ${fmt(m.lo, d)}</span><span>H ${fmt(m.hi, d)}</span></div>
+        <div class="track"><div class="dot" style="left:${pos.toFixed(1)}%"></div></div></div>
+      ${cardTags(analyze(it), it.sym)}
+      <div class="chart" data-sym="${it.sym}"></div>
+    </div>`;
+  }).join("")}</div></section>`).join("");
+
+  main.innerHTML = html;
+  main.querySelectorAll("[data-jump]").forEach(t => t.onclick = () => {
+    const el = document.getElementById("c-" + CSS.escape(t.dataset.jump));
+    if (!el) return; el.scrollIntoView({ behavior: "smooth", block: "center" });
+    el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1200);
+  });
+
+  const bySym = {}; state.data.groups.forEach(g => g.items.forEach(it => bySym[it.sym] = it));
+  // draw charts lazily as cards scroll into view (≈50 charts)
+  const io = new IntersectionObserver(entries => entries.forEach(en => {
+    if (!en.isIntersecting) return; io.unobserve(en.target); drawChart(en.target, bySym[en.target.dataset.sym]);
+  }), { rootMargin: "300px" });
+  main.querySelectorAll(".chart").forEach(el => io.observe(el));
+}
+
+function ema(bars, n) {
+  const k = 2 / (n + 1); let e = null;
+  return bars.map(b => { e = e == null ? b[4] : b[4] * k + e * (1 - k); return { time: b[0], value: e }; });
+}
+
+function drawChart(el, it) {
+  if (typeof LightweightCharts === "undefined") { el.innerHTML = '<div class="empty">Chart library failed to load</div>'; return; }
+  const n = RANGES[state.range];
+  const all = it.bars, bars = all.slice(-n), d = decimals(all[all.length - 1][4]);
+  const chart = LightweightCharts.createChart(el, {
+    autoSize: true,
+    layout: { background: { color: "transparent" }, textColor: "#7d8896", fontSize: 10.5, fontFamily: "ui-monospace, Menlo, monospace" },
+    grid: { vertLines: { visible: false }, horzLines: { color: "rgba(255,255,255,0.04)" } },
+    rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.08, bottom: 0.22 } },
+    timeScale: { borderVisible: false, fixLeftEdge: true, fixRightEdge: true },
+    crosshair: { mode: 0, vertLine: { color: "#3a4554", labelBackgroundColor: "#222a35" }, horzLine: { color: "#3a4554", labelBackgroundColor: "#222a35" } },
+    handleScroll: false, handleScale: false,
+    localization: { priceFormatter: p => fmt(p, d) },
+  });
+  const hasVol = bars.some(b => b[5] > 0);
+  if (hasVol) {
+    const vol = chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false });
+    chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 }, visible: false });
+    vol.setData(bars.map(b => ({ time: b[0], value: b[5], color: b[4] >= b[1] ? "rgba(38,194,129,0.28)" : "rgba(240,86,91,0.28)" })));
+  }
+  const ma = chart.addLineSeries({ color: "rgba(91,156,255,0.75)", lineWidth: 1.5, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false });
+  ma.setData(ema(all, 20).slice(-n));
+  const cs = chart.addCandlestickSeries({
+    upColor: "#26c281", downColor: "#f0565b", borderVisible: false, wickUpColor: "#26c281", wickDownColor: "#f0565b",
+    priceLineColor: "#7d8896", priceLineStyle: 2,
+  });
+  cs.setData(bars.map(b => ({ time: b[0], open: b[1], high: b[2], low: b[3], close: b[4] })));
+  chart.timeScale().fitContent();
+  state.charts.push(chart);
+}
+
+fetch("data/futures.json", { cache: "no-store" })
+  .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+  .then(data => {
+    state.data = data;
+    const t = new Date(data.updated);
+    document.getElementById("stamp").textContent = "Updated " + t.toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + " · daily bars · blue = 20 EMA";
+    buildControls(); render();
+  })
+  .catch(err => { document.getElementById("main").innerHTML = `<div class="err">Couldn't load futures data (${err.message}). Run the “Update futures board” workflow once from the Actions tab.</div>`; document.getElementById("stamp").textContent = ""; });
+</script>
+</body>
+</html>
