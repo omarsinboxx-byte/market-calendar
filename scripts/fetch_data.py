@@ -428,6 +428,58 @@ def fetch_ipos():
     return out
 
 
+# Verified November 2026 releases. These date-bounded corrections do not
+# affect later reports in the same series or any non-U.S. events.
+BLS_DECEMBER = "https://www.bls.gov/schedule/2026/12_sched_list.htm"
+CENSUS_2026 = "https://www.census.gov/economic-indicators/calendar-listview-2026.html"
+OFFICIAL_RELEASES = (
+    (date(2026, 12, 15), "BLS", BLS_DECEMBER, "PPI", "High",
+     ("PPI", "Producer Price Index"),
+     ("Core PPI", "PPI ex. Food/Energy/Transport")),
+    (date(2026, 12, 16), "Census Bureau", CENSUS_2026, "Retail Sales", "High",
+     ("Retail Sales", "Advance Retail Sales", "Advance Monthly Sales for Retail and Food Services"),
+     ("Core Retail Sales", "Retail Sales Ex Autos", "Retail Sales Ex Gas/Autos")),
+    (date(2026, 12, 17), "BLS", BLS_DECEMBER, "Import Price Index", "Low",
+     ("Import Price Index", "Import Prices", "U.S. Import Price Index"), ()),
+    (date(2026, 12, 17), "BLS", BLS_DECEMBER, "Export Price Index", "Low",
+     ("Export Price Index", "Export Prices", "U.S. Export Price Index"), ()),
+)
+
+
+def apply_official_release_times(events, cutoff):
+    out = list(events)
+    for day, agency, url, title, impact, headlines, variants in OFFICIAL_RELEASES:
+        release_day = day.isoformat()
+        late_day = (day + timedelta(days=1)).isoformat()
+        stamp = datetime(day.year, day.month, day.day, 8, 30, tzinfo=ET).isoformat()
+        headline_keys = {norm_title(t + suffix) for t in headlines
+                         for suffix in ("", " m/m", " y/y")}
+        variant_keys = {norm_title(t + suffix) for t in variants
+                        for suffix in ("", " m/m", " y/y")}
+        ranked = {}
+        untouched = []
+        for row in out:
+            key = norm_title(row.get("title") or "")
+            if (row.get("type") != "econ" or row.get("country") != "USD"
+                    or row.get("date") not in (release_day, late_day)
+                    or key not in headline_keys | variant_keys):
+                untouched.append(row)
+                continue
+            if release_day < cutoff:
+                continue  # Do not show a past official release at the incorrect later date.
+            # Keep distinct indicators and their feed data. Only merge identical titles.
+            rank = (row.get("ts") == stamp, row.get("date") == release_day)
+            if key not in ranked or rank > ranked[key][0]:
+                ranked[key] = (rank, row)
+        schedule = {"date": release_day, "ts": stamp,
+                    "schedule_source": agency, "schedule_url": url}
+        out = untouched + [dict(row, **schedule) for _, row in ranked.values()]
+        if release_day >= cutoff and not headline_keys.intersection(ranked):
+            out.append(dict(type="econ", country="USD", title=title, impact=impact,
+                            src=agency, forecast="", previous="", **schedule))
+    return out
+
+
 # ---------------------------------------------------------------- main
 SECTIONS = [
     ("economic", "econ", fetch_economic, "Forex Factory"),
@@ -472,6 +524,8 @@ def main():
                             "count": len(kept), "error": str(e)[:300]}
             log(f"  FAILED: {e} (kept {len(kept)} previous)")
 
+    events = apply_official_release_times(events, cutoff)
+    sources["economic"]["count"] = sum(e["type"] == "econ" for e in events)
     events.sort(key=lambda e: (e["date"], e.get("ts") or "", e["type"],
                                -(e.get("market_cap") or 0), e.get("symbol") or ""))
     data = {"generated_at": now, "sources": sources, "events": events}
